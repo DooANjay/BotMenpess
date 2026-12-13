@@ -39,7 +39,6 @@ def get_all_users():
     with open(USERS_FILE, "r") as f:
         return [line.strip() for line in f if line.strip()]
 
-# Mengecek status Channel dan Grup Publik secara terpisah
 def check_membership(user_id):
     if user_id == OWNER_ID:
         return True, True
@@ -47,7 +46,6 @@ def check_membership(user_id):
     in_channel = False
     in_group = False
 
-    # 1. Cek keanggotaan di Channel Penjual
     try:
         ch_member = bot.get_chat_member(CHANNEL_ID, user_id)
         in_channel = ch_member.status in ['creator', 'administrator', 'member']
@@ -55,7 +53,6 @@ def check_membership(user_id):
         print(f"Error cek channel ({CHANNEL_ID}): {e}")
         in_channel = False
 
-    # 2. Cek keanggotaan di Grup Publik
     try:
         gr_member = bot.get_chat_member(PUBLIC_GROUP_ID, user_id)
         in_group = gr_member.status in ['creator', 'administrator', 'member']
@@ -65,7 +62,6 @@ def check_membership(user_id):
 
     return in_channel, in_group
 
-# Membuat tombol vertikal bertumpuk ke bawah sesuai kekurangan join user
 def get_join_markup(in_channel, in_group):
     markup = InlineKeyboardMarkup(row_width=1)
     buttons = []
@@ -77,7 +73,6 @@ def get_join_markup(in_channel, in_group):
     markup.add(*buttons)
     return markup
 
-# Membuat tautan langsung ke pesan di Grup Utama saat di-ACC
 def get_post_link(message_id):
     try:
         chat_info = bot.get_chat(PUBLIC_GROUP_ID)
@@ -254,6 +249,7 @@ def handle_menfess(message):
     markup.add(btn_approve, btn_reject)
     markup.add(btn_reply)
 
+    # Menggunakan send_message biasa agar tombol inline muncul stabil di grup topik/biasa
     bot.send_message(
         chat_id=MOD_GROUP_ID,
         text=info_pengirim,
@@ -306,7 +302,6 @@ def handle_moderation(call):
                 reply_markup=None
             )
 
-            # Kirim notifikasi & tombol link postingan ke pengirim asli
             post_url = get_post_link(posted_msg.message_id)
             link_markup = InlineKeyboardMarkup(row_width=1)
             link_markup.add(InlineKeyboardButton("🔗 Lihat Postingan Menfess", url=post_url))
