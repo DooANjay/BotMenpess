@@ -10,7 +10,7 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, ForceReply
 API_TOKEN = os.environ.get('API_TOKEN', 'ISI_TOKEN_BOT_ANDA')
 MOD_GROUP_ID = int(os.environ.get('MOD_GROUP_ID', '-100111111111'))
 PUBLIC_GROUP_ID = int(os.environ.get('PUBLIC_GROUP_ID', '-100222222222'))
-PUBLIC_GROUP_LINK = os.environ.get('PUBLIC_GROUP_LINK', 'https://t.me/username_grup')
+PUBLIC_GROUP_LINK = os.environ.get('PUBLIC_GROUP_LINK', 'https://t.me/namagruputama')
 OWNER_ID = int(os.environ.get('OWNER_ID', '123456789'))
 CHANNEL_ID = os.environ.get('CHANNEL_ID', '@username_channel')
 CHANNEL_LINK = os.environ.get('CHANNEL_LINK', 'https://t.me/username_channel')
@@ -42,47 +42,47 @@ def get_all_users():
 def check_membership(user_id):
     if user_id == OWNER_ID:
         return True, True
-    
-    in_channel = True
-    in_group = True
-    
-    try:
-        member_ch = bot.get_chat_member(CHANNEL_ID, user_id)
-        in_channel = member_ch.status in ['creator', 'administrator', 'member']
-    except Exception:
-        in_channel = True
+
+    in_channel = False
+    in_group = False
 
     try:
-        member_gr = bot.get_chat_member(PUBLIC_GROUP_ID, user_id)
-        in_group = member_gr.status in ['creator', 'administrator', 'member']
-    except Exception:
-        in_group = True
+        ch_member = bot.get_chat_member(CHANNEL_ID, user_id)
+        in_channel = ch_member.status in ['creator', 'administrator', 'member']
+    except Exception as e:
+        print(f"Error cek channel ({CHANNEL_ID}): {e}")
+        in_channel = False
+
+    try:
+        gr_member = bot.get_chat_member(PUBLIC_GROUP_ID, user_id)
+        in_group = gr_member.status in ['creator', 'administrator', 'member']
+    except Exception as e:
+        print(f"Error cek grup ({PUBLIC_GROUP_ID}): {e}")
+        in_group = False
 
     return in_channel, in_group
 
-def get_join_markup(in_channel=False, in_group=False):
+def get_join_markup(in_channel, in_group):
     markup = InlineKeyboardMarkup(row_width=1)
+    buttons = []
     if not in_channel:
-        markup.add(InlineKeyboardButton("📢 Join Channel", url=CHANNEL_LINK))
+        buttons.append(InlineKeyboardButton("📢 Join Channel", url=CHANNEL_LINK))
     if not in_group:
-        markup.add(InlineKeyboardButton("👥 Join Grup Utama", url=PUBLIC_GROUP_LINK))
-    markup.add(InlineKeyboardButton("🔄 Cek Keanggotaan", callback_data="check_sub"))
+        buttons.append(InlineKeyboardButton("👥 Join Grup Utama", url=PUBLIC_GROUP_LINK))
+    buttons.append(InlineKeyboardButton("🔄 Cek Keanggotaan", callback_data="check_sub"))
+    markup.add(*buttons)
     return markup
 
-def get_single_channel_markup():
-    markup = InlineKeyboardMarkup(row_width=1)
-    markup.add(InlineKeyboardButton("📢 Join Channel", url=CHANNEL_LINK))
-    return markup
-
-def build_post_link(chat_id, message_id):
+def get_post_link(message_id):
     try:
-        chat_info = bot.get_chat(chat_id)
+        chat_info = bot.get_chat(PUBLIC_GROUP_ID)
         if chat_info.username:
             return f"https://t.me/{chat_info.username}/{message_id}"
+        else:
+            clean_id = str(PUBLIC_GROUP_ID).replace("-100", "")
+            return f"https://t.me/c/{clean_id}/{message_id}"
     except Exception:
-        pass
-    clean_id = str(chat_id).replace("-100", "")
-    return f"https://t.me/c/{clean_id}/{message_id}"
+        return PUBLIC_GROUP_LINK
 
 # 0. Command /gcast khusus Owner
 @bot.message_handler(commands=['gcast'], func=lambda m: m.from_user.id == OWNER_ID)
@@ -132,24 +132,20 @@ def handle_gcast(message):
         parse_mode="HTML"
     )
 
-# 1. Pesan Start + Wajib Join Channel & Grup Utama
+# 1. Pesan Start + Cek Channel & Grup Publik
 @bot.message_handler(commands=['start'])
 def send_welcome(message):
     if message.chat.type == 'private':
         user_id = message.from_user.id
         save_user(user_id)
 
-        if message.from_user.username:
-            sapaan = f"@{html.escape(message.from_user.username)}"
-        else:
-            sapaan = html.escape(message.from_user.first_name or "Kak")
-
+        sapaan = f"@{html.escape(message.from_user.username)}" if message.from_user.username else html.escape(message.from_user.first_name or "Kak")
         in_channel, in_group = check_membership(user_id)
 
-        if not in_channel or not in_group:
+        if not (in_channel and in_group):
             teks_wajib = (
-                f"Halo {sapaan}, sebelum mengirim menfess, kamu wajib bergabung ke Channel dan Grup Utama kami terlebih dahulu menggunakan tombol di bawah ini.\n\n"
-                f"Setelah bergabung, tekan tombol <b>🔄 Cek Keanggotaan</b>."
+                f"Halo {sapaan}, sebelum mengirim menfess, kamu wajib bergabung ke Channel dan Grup kami terlebih dahulu melalui tombol di bawah ini.\n\n"
+                f"Jika sudah bergabung semua, klik tombol <b>🔄 Cek Keanggotaan</b>."
             )
             bot.reply_to(
                 message,
@@ -160,37 +156,36 @@ def send_welcome(message):
             return
 
         teks = f"Halo {sapaan}, Silahkan drop teks, foto, atau video menfess kamu disini"
-        bot.reply_to(
-            message,
-            make_quote(teks),
-            parse_mode="HTML",
-            reply_markup=get_single_channel_markup()
-        )
+        bot.reply_to(message, make_quote(teks), parse_mode="HTML")
 
-# 1b. Tombol Cek Keanggotaan
+# 1B. Callback Tombol Cek Keanggotaan
 @bot.callback_query_handler(func=lambda call: call.data == "check_sub")
-def handle_check_subscription(call):
+def handle_check_sub(call):
     user_id = call.from_user.id
-    save_user(user_id)
-
-    if call.from_user.username:
-        sapaan = f"@{html.escape(call.from_user.username)}"
-    else:
-        sapaan = html.escape(call.from_user.first_name or "Kak")
-
     in_channel, in_group = check_membership(user_id)
 
-    if not in_channel or not in_group:
-        belum = []
+    if in_channel and in_group:
+        sapaan = f"@{html.escape(call.from_user.username)}" if call.from_user.username else html.escape(call.from_user.first_name or "Kak")
+        teks_lolos = f"Halo {sapaan}, Silahkan drop teks, foto, atau video menfess kamu disini"
+        bot.answer_callback_query(call.id, "✅ Terverifikasi! Silakan kirim menfess kamu.")
+        bot.edit_message_text(
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            text=make_quote(teks_lolos),
+            parse_mode="HTML",
+            reply_markup=None
+        )
+    else:
+        kurang = []
         if not in_channel:
-            belum.append("Channel")
+            kurang.append("Channel")
         if not in_group:
-            belum.append("Grup Utama")
-        daftar_belum = " & ".join(belum)
+            kurang.append("Grup Utama")
+        belum_str = " & ".join(kurang)
 
         bot.answer_callback_query(
             call.id,
-            f"❌ Kamu belum bergabung ke {daftar_belum}! Silakan join dulu lalu klik cek lagi.",
+            f"❌ Kamu belum bergabung ke {belum_str}! Silakan join dulu lalu klik cek lagi.",
             show_alert=True
         )
         try:
@@ -201,16 +196,6 @@ def handle_check_subscription(call):
             )
         except Exception:
             pass
-    else:
-        bot.answer_callback_query(call.id, "✅ Terverifikasi! Kamu sudah bergabung.")
-        teks = f"Halo {sapaan}, Silahkan drop teks, foto, atau video menfess kamu disini"
-        bot.edit_message_text(
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            text=make_quote(teks),
-            parse_mode="HTML",
-            reply_markup=get_single_channel_markup()
-        )
 
 # 2. Menangkap menfess dari chat pribadi (private)
 @bot.message_handler(content_types=['text', 'photo', 'video'], func=lambda m: m.chat.type == 'private')
@@ -222,10 +207,10 @@ def handle_menfess(message):
         return
 
     in_channel, in_group = check_membership(user_id)
-    if not in_channel or not in_group:
+    if not (in_channel and in_group):
         teks_blokir = (
             f"❌ <b>Menfess belum bisa dikirim!</b>\n"
-            f"Kamu wajib bergabung ke Channel dan Grup Utama terlebih dahulu menggunakan tombol di bawah ini, lalu tekan <b>🔄 Cek Keanggotaan</b>:"
+            f"Kamu wajib bergabung ke Channel dan Grup kami terlebih dahulu menggunakan tombol di bawah ini, lalu klik <b>🔄 Cek Keanggotaan</b>."
         )
         bot.reply_to(
             message,
@@ -257,26 +242,27 @@ def handle_menfess(message):
         f"• <b>Waktu:</b> {waktu_kirim}"
     )
 
-    markup = InlineKeyboardMarkup(row_width=2)
+    # Menyusun tombol secara eksplisit per baris agar pasti tampil di semua klien Telegram
+    markup = InlineKeyboardMarkup()
     btn_approve = InlineKeyboardButton("✅ Post ke Grup", callback_data=f"acc_{copied_msg.message_id}_{user_id}")
     btn_reject = InlineKeyboardButton("❌ Tolak", callback_data=f"rej_{copied_msg.message_id}_{user_id}")
     btn_reply = InlineKeyboardButton("💬 Reply Pengirim", callback_data=f"rep_{copied_msg.message_id}_{user_id}")
-    markup.add(btn_approve, btn_reject)
-    markup.add(btn_reply)
+    markup.row(btn_approve, btn_reject)
+    markup.row(btn_reply)
 
+    # Mengirim tanpa reply_to_message_id dan dengan disable_web_page_preview=True agar tidak terblokir izin grup
     bot.send_message(
         chat_id=MOD_GROUP_ID,
         text=info_pengirim,
-        reply_to_message_id=copied_msg.message_id,
         parse_mode="HTML",
-        reply_markup=markup
+        reply_markup=markup,
+        disable_web_page_preview=True
     )
 
     bot.reply_to(
         message,
         make_quote("Menfess kamu sudah masuk ke antrean admin!"),
-        parse_mode="HTML",
-        reply_markup=get_single_channel_markup()
+        parse_mode="HTML"
     )
 
 # 3. Menangani klik tombol ACC, Tolak, dan Reply di Grup PV
@@ -308,25 +294,6 @@ def handle_moderation(call):
             except Exception:
                 status_pin = "(Berhasil di-post, gagal pin — cek izin Pin Messages bot)"
 
-            # Membuat link postingan & mengirim notifikasi ke pengirim asli
-            post_link = build_post_link(PUBLIC_GROUP_ID, posted_msg.message_id)
-            try:
-                notif_markup = InlineKeyboardMarkup(row_width=1)
-                notif_markup.add(InlineKeyboardButton("🔗 Lihat Postingan Menfess", url=post_link))
-                teks_notif = (
-                    f"✅ <b>Menfess kamu telah di-ACC oleh admin!</b>\n"
-                    f"Lihat postinganmu di grup utama melalui tombol di bawah ini atau salin link berikut:\n"
-                    f"<code>{post_link}</code>"
-                )
-                bot.send_message(
-                    chat_id=sender_user_id,
-                    text=make_quote(teks_notif),
-                    parse_mode="HTML",
-                    reply_markup=notif_markup
-                )
-            except Exception:
-                pass
-
             new_text = make_quote(f"{old_text_escaped}\n\n✅ <b>Status:</b> Di-ACC oleh {admin_name} {status_pin}")
             bot.edit_message_text(
                 chat_id=MOD_GROUP_ID,
@@ -335,6 +302,20 @@ def handle_moderation(call):
                 parse_mode="HTML",
                 reply_markup=None
             )
+
+            post_url = get_post_link(posted_msg.message_id)
+            link_markup = InlineKeyboardMarkup()
+            link_markup.row(InlineKeyboardButton("🔗 Lihat Postingan Menfess", url=post_url))
+            try:
+                bot.send_message(
+                    chat_id=sender_user_id,
+                    text=make_quote("🎉 <b>Menfess kamu telah di-ACC oleh admin!</b>\nKlik tombol di bawah untuk melihat pesanmu di grup."),
+                    parse_mode="HTML",
+                    reply_markup=link_markup
+                )
+            except Exception:
+                pass
+
             bot.answer_callback_query(call.id, "Berhasil diposting, disematkan & link dikirim ke pengirim!")
         except Exception:
             bot.answer_callback_query(call.id, "Gagal memposting. Pastikan bot admin di grup utama.", show_alert=True)
@@ -397,5 +378,5 @@ def handle_admin_reply(message):
                 parse_mode="HTML"
             )
 
-print("Bot menfess v3 (Dual Force-Sub & Auto-Link ACC) berjalan...")
+print("Bot menfess berjalan...")
 bot.infinity_polling()
